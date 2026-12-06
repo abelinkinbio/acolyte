@@ -106,3 +106,66 @@ async def test_html_login_page_is_not_treated_as_a_list():
     worker = HttpWorker(config(), opener=opener)
     with pytest.raises(WorkerError, match="login"):
         await worker.list_images()
+
+
+def test_ssl_context_prefers_truststore():
+    import ssl
+
+    import truststore
+
+    from frame_art.worker import build_ssl_context
+
+    context = build_ssl_context()
+    assert isinstance(context, truststore.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+
+
+def test_ssl_context_falls_back_to_certifi(monkeypatch):
+    import builtins
+    import ssl
+
+    import certifi
+
+    from frame_art import worker
+
+    real_import = builtins.__import__
+
+    def no_truststore(name, *args, **kwargs):
+        if name == "truststore":
+            raise ImportError("truststore is not installed")
+        return real_import(name, *args, **kwargs)
+
+    seen = {}
+    real_create = ssl.create_default_context
+
+    def spy_create(*args, **kwargs):
+        seen["cafile"] = kwargs.get("cafile")
+        return real_create(*args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_truststore)
+    monkeypatch.setattr(worker.ssl, "create_default_context", spy_create)
+    context = worker.build_ssl_context()
+    assert seen["cafile"] == certifi.where()
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+
+
+def test_default_opener_uses_the_tls_context(monkeypatch):
+    from frame_art import worker
+
+    captured = {}
+
+    class Response(Body):
+        pass
+
+    def fake_urlopen(request, timeout, context):
+        captured["context"] = context
+        return Response(200, "application/json", b'{"items": [], "cursor": null, "has_more": false}')
+
+    sentinel = object()
+    monkeypatch.setattr(worker, "urlopen", fake_urlopen)
+    monkeypatch.setattr(worker, "build_ssl_context", lambda: sentinel)
+    http = worker.HttpWorker(config())
+    http._request("GET", "/list", 5)
+    assert captured["context"] is sentinel

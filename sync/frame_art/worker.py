@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import ssl
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,12 +15,36 @@ log = logging.getLogger("frame_art.worker")
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
+def build_ssl_context() -> ssl.SSLContext:
+    """TLS context for talking to the Worker.
+
+    Prefer `truststore`, which uses the operating system trust store. On macOS
+    that includes a Gateway/WARP Cloudflare root certificate as well as the
+    normal CAs. python.org builds ship no CA bundle, so the stdlib default fails
+    there. If `truststore` is not importable, fall back to certifi's bundle.
+    """
+    try:
+        import truststore
+    except ImportError:
+        import certifi
+
+        log.info("truststore unavailable; using the certifi CA bundle")
+        return ssl.create_default_context(cafile=certifi.where())
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 class HttpWorker:
     """Talk to the Worker with an Access service token. The secret stays in the headers."""
 
-    def __init__(self, config: Config, opener=urlopen):
+    def __init__(self, config: Config, opener=None):
         self._config = config
-        self._opener = opener
+        self._opener = opener if opener is not None else self._default_open
+
+    def _default_open(self, request: Request, timeout: float):
+        # Build the context on first use so tests that inject an opener never need it.
+        if getattr(self, "_context", None) is None:
+            self._context = build_ssl_context()
+        return urlopen(request, timeout=timeout, context=self._context)
 
     def _request(self, method: str, path: str, timeout: float) -> tuple[int, str, bytes]:
         request = Request(
@@ -39,6 +64,7 @@ class HttpWorker:
         except HTTPError as exc:
             raise WorkerError(f"{method} {path} returned {exc.code}") from exc
         except URLError as exc:
+            log.debug("%s %s failed: %s", method, path, type(exc.reason).__name__)
             raise WorkerError(f"{method} {path} failed") from exc
         if len(body) > MAX_IMAGE_BYTES:
             raise WorkerError(f"{method} {path} was larger than {MAX_IMAGE_BYTES} bytes")
