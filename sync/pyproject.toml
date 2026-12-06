@@ -1,0 +1,23 @@
+[project]
+name = "frame-art"
+version = "0.1.0"
+description = "Push frame-art images to a Samsung Frame over the art channel."
+requires-python = ">=3.13"
+dependencies = [
+  "samsungtvws[async,encrypted]>=3.0.7,<4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.25"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["frame_art*"]

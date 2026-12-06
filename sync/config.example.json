@@ -1,0 +1,13 @@
+{
+  "worker_url": "https://frame-art.example.com",
+  "access_client_id": "REPLACE_ME",
+  "access_client_secret": "REPLACE_ME",
+  "tv_host": "192.168.1.90",
+  "tv_port": 8002,
+  "poll_seconds": 120,
+  "keep_last": 10,
+  "backoff_max_seconds": 900,
+  "tv_timeout_seconds": 20,
+  "state_path": "~/frame-tv/state.json",
+  "log_path": "~/frame-tv/logs/frame-art.log"
+}
