@@ -16,6 +16,9 @@ mkdir -p "$DEST/logs" "$HOME/Library/LaunchAgents"
 python3.13 -m venv "$DEST/venv"
 "$DEST/venv/bin/pip" install --upgrade pip
 "$DEST/venv/bin/pip" install "$ROOT"
+# Same version is "already satisfied", which would leave a pulled client fix
+# out of the venv. Reinstall this package only; leave dependencies alone.
+"$DEST/venv/bin/pip" install --force-reinstall --no-deps "$ROOT"
 
 if [ ! -f "$CONFIG" ]; then
   cp "$ROOT/config.example.json" "$CONFIG"

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
+from frame_art import __version__
 from frame_art.config import Config
 from frame_art.sync import WorkerError
-from frame_art.worker import HttpWorker
+from frame_art.worker import USER_AGENT, HttpWorker, accept_for
 
 
 def config(secret: str = "client-secret-value") -> Config:
@@ -24,6 +26,17 @@ def config(secret: str = "client-secret-value") -> Config:
         state_path=Path("state.json"),
         log_path=Path("frame-art.log"),
     )
+
+
+def assert_request_headers(request, path: str) -> None:
+    user_agent = request.get_header("User-agent")
+    accept = request.get_header("Accept")
+    assert user_agent == USER_AGENT
+    assert user_agent == f"frame-sync/{__version__} (+https://github.com/abelinkinbio/acolyte)"
+    assert "Python-urllib" not in user_agent
+    assert accept == accept_for(path)
+    assert request.get_header("Cf-access-client-id") == "client-id"
+    assert request.get_header("Cf-access-client-secret") == "client-secret-value"
 
 
 class Body:
@@ -61,8 +74,12 @@ async def test_list_paginates_and_download_requires_jpeg():
     def opener(request, timeout):
         del timeout
         seen.append(request.full_url)
-        assert request.get_header("Cf-access-client-id") == "client-id"
-        assert request.get_header("Cf-access-client-secret") == "client-secret-value"
+        path = request.full_url.removeprefix("https://frame.example")
+        assert_request_headers(request, path)
+        if path.startswith("/list"):
+            assert request.get_header("Accept") == "application/json"
+        if path.startswith("/img/"):
+            assert request.get_header("Accept") == "image/jpeg"
         if request.full_url.endswith("/img/1000000000001-aaaaaaaaaaaa"):
             return Body(200, "image/jpeg", b"\xff\xd8\xff\xd9")
         if "text/html" in request.full_url:
@@ -161,11 +178,125 @@ def test_default_opener_uses_the_tls_context(monkeypatch):
 
     def fake_urlopen(request, timeout, context):
         captured["context"] = context
+        captured["request"] = request
         return Response(200, "application/json", b'{"items": [], "cursor": null, "has_more": false}')
 
     sentinel = object()
     monkeypatch.setattr(worker, "urlopen", fake_urlopen)
     monkeypatch.setattr(worker, "build_ssl_context", lambda: sentinel)
     http = worker.HttpWorker(config())
-    http._request("GET", "/list", 5)
+    http._request("GET", "/list?limit=50", 5)
     assert captured["context"] is sentinel
+    assert_request_headers(captured["request"], "/list?limit=50")
+
+
+def _challenge_html() -> bytes:
+    return (
+        b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head>"
+        b"<body>Error 1010. The owner of this website has banned your access based on "
+        b"your browser's signature.</body></html>"
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_and_image_and_unpin_send_the_shared_user_agent():
+    paths: list[str] = []
+
+    def opener(request, timeout):
+        del timeout
+        path = request.full_url.removeprefix("https://frame.example")
+        paths.append(path)
+        assert_request_headers(request, path)
+        if path.startswith("/list"):
+            payload = {"items": [], "cursor": None, "has_more": False}
+            return Body(200, "application/json", json.dumps(payload).encode())
+        if path.endswith("/unpin"):
+            assert request.get_method() == "POST"
+            assert request.get_header("Accept") == "application/json"
+            return Body(200, "application/json", b"{}")
+        assert request.get_header("Accept") == "image/jpeg"
+        return Body(200, "image/jpeg", b"\xff\xd8\xff\xd9")
+
+    worker = HttpWorker(config(), opener=opener)
+    assert await worker.list_images() == []
+    image = await worker.download("1000000000001-aaaaaaaaaaaa")
+    assert image.startswith(b"\xff\xd8")
+    await worker.unpin("1000000000001-aaaaaaaaaaaa")
+    assert paths == [
+        "/list?limit=50",
+        "/img/1000000000001-aaaaaaaaaaaa",
+        "/img/1000000000001-aaaaaaaaaaaa/unpin",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_challenge_403_names_browser_integrity_check():
+    secret = "super-secret-token"
+    html = _challenge_html() + secret.encode()
+
+    def opener(request, timeout):
+        del timeout
+        assert request.get_header("User-agent") == USER_AGENT
+        raise HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            {"content-type": "text/html; charset=UTF-8"},
+            io.BytesIO(html),
+        )
+
+    worker = HttpWorker(config(secret), opener=opener)
+    with pytest.raises(WorkerError, match="Browser Integrity Check") as raised:
+        await worker.list_images()
+    assert secret not in str(raised.value)
+    assert "Python-urllib" not in str(raised.value)
+    assert html.decode() not in str(raised.value)
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_challenge_header_on_a_403_response():
+    def opener(request, timeout):
+        del request, timeout
+        body = Body(403, "text/html", b"<html>blocked</html>")
+        body.headers["cf-mitigated"] = "challenge"
+        return body
+
+    worker = HttpWorker(config(), opener=opener)
+    with pytest.raises(WorkerError, match="Browser Integrity Check"):
+        await worker.download("1000000000001-aaaaaaaaaaaa")
+
+
+@pytest.mark.asyncio
+async def test_plain_html_403_is_not_called_a_browser_integrity_block():
+    def opener(request, timeout):
+        del timeout
+        raise HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            {"content-type": "text/html"},
+            io.BytesIO(b"<html>nope</html>"),
+        )
+
+    worker = HttpWorker(config(), opener=opener)
+    with pytest.raises(WorkerError, match="returned 403") as raised:
+        await worker.list_images()
+    assert "Browser Integrity Check" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+async def test_json_403_is_not_called_a_browser_integrity_block():
+    def opener(request, timeout):
+        del timeout
+        raise HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            {"content-type": "application/json"},
+            io.BytesIO(b'{"error":"forbidden"}'),
+        )
+
+    worker = HttpWorker(config(), opener=opener)
+    with pytest.raises(WorkerError, match="returned 403") as raised:
+        await worker.list_images()
+    assert "Browser Integrity Check" not in str(raised.value)
