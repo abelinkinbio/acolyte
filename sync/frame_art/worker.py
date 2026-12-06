@@ -18,7 +18,7 @@ _CHALLENGE_SAMPLE_BYTES = 8192
 
 # Browser Integrity Check blocks the default Python-urllib User-Agent. Every
 # request this process sends uses this value instead.
-USER_AGENT = f"frame-sync/{__version__} (+https://github.com/abelinkinbio/acolyte)"
+USER_AGENT = f"frame-sync/{__version__} (+https://github.com/abelinkinbio/frame)"
 
 # Phrases Cloudflare puts on a Browser Integrity Check block (error 1010) or
 # an interstitial challenge page. Matched against a short, lowercased sample.

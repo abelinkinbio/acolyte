@@ -32,7 +32,7 @@ def assert_request_headers(request, path: str) -> None:
     user_agent = request.get_header("User-agent")
     accept = request.get_header("Accept")
     assert user_agent == USER_AGENT
-    assert user_agent == f"frame-sync/{__version__} (+https://github.com/abelinkinbio/acolyte)"
+    assert user_agent == f"frame-sync/{__version__} (+https://github.com/abelinkinbio/frame)"
     assert "Python-urllib" not in user_agent
     assert accept == accept_for(path)
     assert request.get_header("Cf-access-client-id") == "client-id"
