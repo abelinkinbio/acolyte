@@ -1,0 +1,68 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "acolyte",
+  "main": "src/index.ts",
+  // Newest compatibility date the workerd bundled with
+  // @cloudflare/vitest-pool-workers@0.23.0 will start. SQLite Durable Objects,
+  // R2 custom metadata, the Images binding, and nodejs_compat all predate it.
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  // Non-secret configuration. TEAM_DOMAIN and POLICY_AUD stay placeholders in git.
+  // Pass real values at deploy time:
+  //   npx wrangler deploy --var TEAM_DOMAIN:... --var POLICY_AUD:...
+  // TEAM_DOMAIN is the Access team URL, including https, with no path.
+  // POLICY_AUD is the Access application's audience tag. Never commit a real AUD.
+  "vars": {
+    "TEAM_DOMAIN": "https://example.cloudflareaccess.com",
+    "POLICY_AUD": "replace-with-access-application-aud",
+    "REPLICATE_MODEL": "black-forest-labs/flux-2-pro",
+    "FRAME_WIDTH": "3840",
+    "FRAME_HEIGHT": "2160",
+    "THUMB_WIDTH": "640",
+    "THUMB_HEIGHT": "360",
+    "JPEG_QUALITY": "85",
+    "RATE_LIMIT_PER_HOUR": "8",
+    "RATE_LIMIT_GLOBAL_PER_DAY": "40",
+    "MAX_PROMPT_BYTES": "1800",
+    "MAX_STYLE_BYTES": "200",
+    "REPLICATE_WAIT_SECONDS": "45"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
+  "r2_buckets": [
+    {
+      "binding": "ART",
+      "bucket_name": "frame-art"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "RateLimiter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RateLimiter"]
+    }
+  ]
+}

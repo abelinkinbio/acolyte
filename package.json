@@ -1,0 +1,26 @@
+{
+  "name": "frame-art",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generate Frame TV art on Cloudflare and sync it from a home Mac.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "cf-typegen": "wrangler types",
+    "deploy": "wrangler deploy"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "hono": "^4.13.23",
+    "jose": "^6.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "typescript": "^7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "^4.171.0"
+  }
+}
